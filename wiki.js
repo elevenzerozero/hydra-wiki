@@ -1,14 +1,14 @@
 (function () {
-  if (window.__wiki && window.__wiki.v === 1) {
+  if (window.__wiki && window.__wiki.v === 2) {
     s1.init({ src: window.__wiki.cv, dynamic: true })
     return
   }
 
-  window.T = Object.assign({ imgSize: 0.5, speed: 0.03 }, window.T || {})
+  window.T = Object.assign({ imgSize: 0.5, speed: 0.03, cat: "" }, window.T || {})
   const CENTER = 0.6, FADE = 1, MAX = 40
 
   const cv = document.createElement("canvas")
-  const P = window.__wiki = { v: 1, imgs: [], cv }
+  const P = window.__wiki = { v: 2, imgs: [], cv, lists: {} }
 
   const resize = () => { cv.width = innerWidth; cv.height = innerHeight }
   resize()
@@ -27,13 +27,45 @@
     im.src = url
   }
 
-  T.wiki = async () => {
+  const API = "https://commons.wikimedia.org/w/api.php?format=json&origin=*&"
+
+  async function izKategorije(cat) {
+    if (!P.lists[cat]) {
+      let titles = [], cont = ""
+      for (let n = 0; n < 4; n++) {
+        const r = await fetch(API + "action=query&list=categorymembers&cmtype=file&cmlimit=500&cmtitle=" + encodeURIComponent("Category:" + cat) + cont)
+        const d = await r.json()
+        titles = titles.concat(d.query.categorymembers.map(m => m.title).filter(t => /\.(jpe?g|png)$/i.test(t)))
+        if (!d.continue) break
+        cont = "&cmcontinue=" + encodeURIComponent(d.continue.cmcontinue)
+      }
+      P.lists[cat] = titles
+      console.log("wiki: " + cat + " ima " + titles.length + " slik")
+    }
+    const list = P.lists[cat]
+    if (!list.length) return
+    const title = list[Math.floor(Math.random() * list.length)]
+    const r = await fetch(API + "action=query&prop=imageinfo&iiprop=url&iiurlwidth=600&titles=" + encodeURIComponent(title))
+    const d = await r.json()
+    const pg = Object.values(d.query.pages)[0]
+    if (pg.imageinfo) T.img(pg.imageinfo[0].thumburl)
+  }
+
+  async function nakljucno() {
     for (let i = 0; i < 5; i++) {
-      const r = await fetch("https://commons.wikimedia.org/w/api.php?action=query&generator=random&grnnamespace=6&grnlimit=10&prop=imageinfo&iiprop=url|mime&iiurlwidth=600&format=json&origin=*&_=" + Date.now() + i, { cache: "no-store" })
+      const r = await fetch(API + "action=query&generator=random&grnnamespace=6&grnlimit=10&prop=imageinfo&iiprop=url|mime&iiurlwidth=600&_=" + Date.now() + i, { cache: "no-store" })
       const d = await r.json()
       const slike = Object.values(d.query.pages).filter(p => p.imageinfo && /^image\/(jpeg|png)/.test(p.imageinfo[0].mime))
       if (slike.length) { T.img(slike[Math.floor(Math.random() * slike.length)].imageinfo[0].thumburl); return }
     }
+  }
+
+  T.wiki = async () => {
+    try {
+      const cats = [].concat(T.cat || []).filter(Boolean)
+      if (cats.length) await izKategorije(cats[Math.floor(Math.random() * cats.length)])
+      else await nakljucno()
+    } catch (e) { console.log("wiki: napaka", e) }
   }
 
   T.auto = (ms) => {
